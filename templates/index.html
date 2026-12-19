@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SOIL SENSE — Smart Soil Monitoring System</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+</head>
+<body>
+  <!-- TOP NAVIGATION -->
+  <header class="top-nav">
+    <div class="top-nav__inner">
+      <div class="brand">
+        <div class="brand__mark" aria-hidden="true">
+          <i data-lucide="sprout"></i>
+        </div>
+        <div class="brand__text">
+          <span class="brand__title">SOIL SENSE</span>
+          <span class="brand__subtitle">Smart Soil Monitoring System</span>
+        </div>
+      </div>
+
+      <div class="top-nav__meta">
+        <div id="navConnectionBadge" class="conn-pill conn-pill--disconnected" role="status" aria-live="polite">
+          <span class="conn-pill__dot"></span>
+          <span id="navConnectionText">DISCONNECTED</span>
+        </div>
+
+        <div class="clock-pill" aria-label="Current local date and time">
+          <i data-lucide="clock-3" class="icon-sm"></i>
+          <span id="liveDateTime">--</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ARDUINO SERIAL CONNECTION BAR -->
+  <section class="connection-bar" aria-labelledby="connectionHeading">
+    <div class="container">
+      <div class="connection-deck">
+        <div class="connection-deck__info">
+          <div class="connection-deck__title-row">
+            <i data-lucide="usb" class="icon-md text-accent"></i>
+            <h2 id="connectionHeading" class="connection-deck__title">Arduino USB Serial Link</h2>
+            <span id="deckStatusTag" class="deck-tag deck-tag--disconnected">DISCONNECTED</span>
+          </div>
+          <p class="connection-deck__hint" id="connectionHint">
+            Select your Arduino Uno COM port and click Connect. Close Arduino IDE Serial Monitor before connecting.
+          </p>
+        </div>
+
+        <div class="connection-deck__controls">
+          <div class="control-group">
+            <label for="portSelect" class="sr-only">Arduino COM Port</label>
+            <select id="portSelect" class="input-select" aria-label="Select Arduino COM port">
+              <option value="">Scanning serial ports...</option>
+            </select>
+          </div>
+
+          <button id="refreshPortsBtn" type="button" class="btn btn--ghost-light" title="Rescan USB Serial Ports">
+            <i data-lucide="refresh-cw" class="icon-sm"></i>
+            <span>Scan Ports</span>
+          </button>
+
+          <div class="control-group">
+            <label for="baudSelect" class="sr-only">Baud Rate</label>
+            <select id="baudSelect" class="input-select input-select--compact" aria-label="Baud Rate">
+              <option value="9600" selected>9600 baud</option>
+              <option value="115200">115200 baud</option>
+            </select>
+          </div>
+
+          <button id="connectBtn" type="button" class="btn btn--connect">
+            <i data-lucide="plug-zap" class="icon-sm"></i>
+            <span>Connect</span>
+          </button>
+
+          <button id="disconnectBtn" type="button" class="btn btn--disconnect" disabled>
+            <i data-lucide="unplug" class="icon-sm"></i>
+            <span>Disconnect</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Serial Error Banner (shown only on real communication error / unexpected disconnect) -->
+      <div id="serialErrorBanner" class="alert-banner alert-banner--error hidden" role="alert">
+        <div class="alert-banner__content">
+          <i data-lucide="alert-triangle" class="icon-md"></i>
+          <div>
+            <strong>Serial Communication Notice:</strong>
+            <span id="serialErrorMessage"></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- MAIN APPLICATION CONTENT -->
+  <main class="container main-content">
+    <!-- SECTION 1: REAL-TIME TELEMETRY OVERVIEW -->
+    <section class="section-block" aria-label="Real-Time Telemetry">
+      <div class="section-header">
+        <div>
+          <h1 class="section-title">Live Field Telemetry</h1>
+          <p class="section-subtitle">Direct USB serial measurements updated automatically every 1.5 seconds</p>
+        </div>
+        <div class="calibration-mode-chip" id="calibrationModeChip">
+          <i data-lucide="sliders-horizontal" class="icon-xs"></i>
+          <span id="calibrationModeText">Baseline Calibration Preset</span>
+        </div>
+      </div>
+
+      <div class="telemetry-grid">
+        <!-- LARGE SOIL MOISTURE CIRCULAR GAUGE -->
+        <article class="card card--gauge">
+          <div class="card__header">
+            <div class="card__title-group">
+              <span class="card__icon card__icon--forest">
+                <i data-lucide="droplets"></i>
+              </span>
+              <div>
+                <h2 class="card__title">Soil Moisture</h2>
+                <p class="card__caption">Calibrated Volumetric Estimate</p>
+              </div>
+            </div>
+            <span id="soilConditionBadge" class="status-badge status-badge--neutral">Disconnected</span>
+          </div>
+
+          <div class="gauge-stage">
+            <svg class="moisture-gauge" viewBox="0 0 240 195" aria-label="Soil moisture circular gauge">
+              <defs>
+                <linearGradient id="moistureArcGradient" x1="0%" y1="100%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="#c2410c" />
+                  <stop offset="45%" stop-color="#d97706" />
+                  <stop offset="100%" stop-color="#15803d" />
+                </linearGradient>
+              </defs>
+              <!-- Background Track Arc -->
+              <path
+                id="gaugeTrackPath"
+                class="gauge-track"
+                d="M 34 166 A 92 92 0 1 1 206 166"
+                fill="none"
+                stroke-width="16"
+                stroke-linecap="round"
+              />
+              <!-- Active Value Arc -->
+              <path
+                id="gaugeValuePath"
+                class="gauge-fill"
+                d="M 34 166 A 92 92 0 1 1 206 166"
+                fill="none"
+                stroke-width="16"
+                stroke-linecap="round"
+              />
+            </svg>
+
+            <div class="gauge-center">
+              <div id="moistureGaugeValue" class="gauge-center__value">--</div>
+              <div id="moistureGaugeSubtext" class="gauge-center__subtext">Connect Arduino Uno</div>
+            </div>
+          </div>
+
+          <div class="gauge-legend">
+            <div class="gauge-legend__item">
+              <span class="legend-dot legend-dot--dry"></span>
+              <span>Dry (&lt;<span id="legendDryThresh">35</span>%)</span>
+            </div>
+            <div class="gauge-legend__item">
+              <span class="legend-dot legend-dot--moderate"></span>
+              <span>Moderate (<span id="legendModRange">35–70</span>%)</span>
+            </div>
+            <div class="gauge-legend__item">
+              <span class="legend-dot legend-dot--wet"></span>
+              <span>Wet (&ge;<span id="legendWetThresh">70</span>%)</span>
+            </div>
+          </div>
+        </article>
+
+        <!-- RIGHT METRIC CARDS (TEMPERATURE, AIR HUMIDITY, RAW ADC) -->
+        <div class="metrics-stack">
+          <div class="metrics-row">
+            <!-- TEMPERATURE CARD -->
+            <article class="card metric-card">
+              <div class="card__header">
+                <div class="card__title-group">
+                  <span class="card__icon card__icon--amber">
+                    <i data-lucide="thermometer"></i>
+                  </span>
+                  <div>
+                    <h2 class="card__title">Temperature</h2>
+                    <p class="card__caption">DHT11 Ambient Sensor</p>
+                  </div>
+                </div>
+                <span id="tempStatusBadge" class="status-badge status-badge--neutral">Disconnected</span>
+              </div>
+
+              <div class="metric-card__body">
+                <div class="metric-reading">
+                  <span id="tempValue" class="metric-reading__number">--</span>
+                  <span id="tempUnit" class="metric-reading__unit">&deg;C</span>
+                </div>
+                <p id="tempHint" class="metric-card__note">Waiting for USB serial connection</p>
+              </div>
+
+              <div class="metric-card__footer">
+                <span class="meta-label">Last successful reading:</span>
+                <span id="lastValidTemp" class="meta-value">None recorded</span>
+              </div>
+            </article>
+
+            <!-- AIR HUMIDITY CARD -->
+            <article class="card metric-card">
+              <div class="card__header">
+                <div class="card__title-group">
+                  <span class="card__icon card__icon--teal">
+                    <i data-lucide="cloud-rain"></i>
+                  </span>
+                  <div>
+                    <h2 class="card__title">Air Humidity</h2>
+                    <p class="card__caption">DHT11 Relative Humidity</p>
+                  </div>
+                </div>
+                <span id="humidityStatusBadge" class="status-badge status-badge--neutral">Disconnected</span>
+              </div>
+
+              <div class="metric-card__body">
+                <div class="metric-reading">
+                  <span id="humidityValue" class="metric-reading__number">--</span>
+                  <span id="humidityUnit" class="metric-reading__unit">%</span>
+                </div>
+                <p id="humidityHint" class="metric-card__note">Waiting for USB serial connection</p>
+              </div>
+
+              <div class="metric-card__footer">
+                <span class="meta-label">Optimal plant range:</span>
+                <span class="meta-value">35% – 70% RH</span>
+              </div>
+            </article>
+          </div>
+
+          <!-- RAW SENSOR VALUE CARD -->
+          <article class="card raw-card">
+            <div class="card__header">
+              <div class="card__title-group">
+                <span class="card__icon card__icon--slate">
+                  <i data-lucide="cpu"></i>
+                </span>
+                <div>
+                  <h2 class="card__title">Raw Soil Sensor Signal</h2>
+                  <p class="card__caption">Arduino Analog Pin A0 (10-bit ADC: 0 – 1023)</p>
+                </div>
+              </div>
+
+              <div class="raw-readout-box">
+                <span class="raw-readout-box__label">ADC VALUE</span>
+                <span id="rawSensorValue" class="raw-readout-box__number">--</span>
+              </div>
+            </div>
+
+            <div class="adc-bar-wrap">
+              <div class="adc-bar">
+                <div id="adcFillBar" class="adc-bar__fill" style="width: 0%"></div>
+                <div id="adcDryMarker" class="adc-marker adc-marker--dry" title="Dry Calibration Point">
+                  <span class="adc-marker__tag">Dry</span>
+                </div>
+                <div id="adcWetMarker" class="adc-marker adc-marker--wet" title="Wet Calibration Point">
+                  <span class="adc-marker__tag">Wet</span>
+                </div>
+                <div id="adcLiveNeedle" class="adc-needle hidden" title="Current Raw Reading"></div>
+              </div>
+              <div class="adc-scale-labels">
+                <span>0</span>
+                <span id="adcPolarityNote">Active calibration: Dry 1023 &rarr; Wet 350</span>
+                <span>1023</span>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 2: WATERING RECOMMENDATION & SENSOR CALIBRATION -->
+    <section class="section-block mid-grid" aria-label="Advisory Recommendation and Sensor Calibration">
+      <!-- WATERING RECOMMENDATION & THRESHOLDS -->
+      <article class="card recommendation-card">
+        <div class="card__header">
+          <div class="card__title-group">
+            <span class="card__icon card__icon--forest">
+              <i data-lucide="clipboard-check"></i>
+            </span>
+            <div>
+              <h2 class="card__title">Watering Recommendation</h2>
+              <p class="card__caption">Threshold-based agronomic decision support</p>
+            </div>
+          </div>
+          <span id="recConditionBadge" class="status-badge status-badge--neutral">No Active Data</span>
+        </div>
+
+        <div id="recBanner" class="rec-callout rec-callout--neutral">
+          <div class="rec-callout__icon">
+            <i data-lucide="info" id="recIcon"></i>
+          </div>
+          <div class="rec-callout__body">
+            <div class="rec-callout__label">CURRENT ADVISORY</div>
+            <h3 id="recHeadline" class="rec-callout__headline">Connect Arduino Uno to evaluate soil condition</h3>
+            <p id="recExplanation" class="rec-callout__text">
+              Recommendations are calculated automatically once live analog soil moisture readings arrive over USB serial.
+            </p>
+          </div>
+        </div>
+
+        <p class="advisory-disclaimer">
+          <i data-lucide="shield-alert" class="icon-xs"></i>
+          <span>
+            <strong>Advisory only:</strong> Soil Sense provides monitoring guidance only and does not trigger automated irrigation hardware.
+          </span>
+        </p>
+
+        <hr class="divider" />
+
+        <!-- CONFIGURABLE MOISTURE THRESHOLDS -->
+        <form id="thresholdForm" class="config-subform" novalidate>
+          <div class="subform-header">
+            <h3 class="subform-title">
+              <i data-lucide="gauge" class="icon-sm"></i>
+              <span>Configurable Condition Thresholds</span>
+            </h3>
+            <span id="thresholdSaveMsg" class="save-feedback" aria-live="polite"></span>
+          </div>
+
+          <div class="form-row-2">
+            <div class="field">
+              <label for="dryThresholdInput" class="field__label">Dry Below (%)</label>
+              <input
+                id="dryThresholdInput"
+                type="number"
+                min="1"
+                max="98"
+                step="1"
+                value="35"
+                class="field__input"
+                required
+              />
+              <span class="field__help">Below this &rarr; Watering recommended</span>
+            </div>
+
+            <div class="field">
+              <label for="wetThresholdInput" class="field__label">Wet At or Above (%)</label>
+              <input
+                id="wetThresholdInput"
+                type="number"
+                min="2"
+                max="99"
+                step="1"
+                value="70"
+                class="field__input"
+                required
+              />
+              <span class="field__help">At/above this &rarr; No immediate watering</span>
+            </div>
+          </div>
+
+          <div class="subform-actions">
+            <button type="submit" class="btn btn--primary">
+              <i data-lucide="check" class="icon-sm"></i>
+              <span>Apply Thresholds</span>
+            </button>
+          </div>
+        </form>
+      </article>
+
+      <!-- SENSOR CALIBRATION INTERFACE -->
+      <article class="card calibration-card">
+        <div class="card__header">
+          <div class="card__title-group">
+            <span class="card__icon card__icon--forest">
+              <i data-lucide="settings-2"></i>
+            </span>
+            <div>
+              <h2 class="card__title">Soil Sensor Calibration</h2>
+              <p class="card__caption">Configure Dry (0%) and Wet (100%) analog reference points</p>
+            </div>
+          </div>
+          <span id="calStatusBadge" class="status-badge status-badge--amber">Baseline Preset</span>
+        </div>
+
+        <div class="calibration-guide">
+          <p>
+            <strong>How to calibrate your actual sensor:</strong> Do not rely on universal defaults.
+            First, insert the clean probe into <strong>completely dry soil</strong>, wait 5 seconds for the raw ADC value to settle, and capture the <em>Dry Reading</em>.
+            Next, place the probe into <strong>sufficiently wet soil</strong> (watered to field capacity), wait 5 seconds, capture the <em>Wet Reading</em>, and save.
+            Both decreasing-with-moisture and increasing-with-moisture probes are supported automatically.
+          </p>
+        </div>
+
+        <form id="calibrationForm" class="config-subform" novalidate>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="dryRawInput" class="field__label">Dry Soil Reference (0% Moisture)</label>
+              <div class="input-with-btn">
+                <input
+                  id="dryRawInput"
+                  type="number"
+                  min="0"
+                  max="1023"
+                  step="1"
+                  value="1023"
+                  class="field__input"
+                  required
+                />
+                <button
+                  type="button"
+                  id="captureDryBtn"
+                  class="btn btn--outline btn--sm"
+                  disabled
+                  title="Connect Arduino to capture live raw value"
+                >
+                  Capture Live
+                </button>
+              </div>
+              <span class="field__help">Raw ADC in dry soil (0 – 1023)</span>
+            </div>
+
+            <div class="field">
+              <label for="wetRawInput" class="field__label">Wet Soil Reference (100% Moisture)</label>
+              <div class="input-with-btn">
+                <input
+                  id="wetRawInput"
+                  type="number"
+                  min="0"
+                  max="1023"
+                  step="1"
+                  value="350"
+                  class="field__input"
+                  required
+                />
+                <button
+                  type="button"
+                  id="captureWetBtn"
+                  class="btn btn--outline btn--sm"
+                  disabled
+                  title="Connect Arduino to capture live raw value"
+                >
+                  Capture Live
+                </button>
+              </div>
+              <span class="field__help">Raw ADC in wet soil (0 – 1023)</span>
+            </div>
+          </div>
+
+          <div class="cal-preview-box">
+            <div class="cal-preview-box__col">
+              <span class="cal-preview-box__label">Detected Sensor Polarity</span>
+              <strong id="calPolarityPreview" class="cal-preview-box__val">Inverse (raw decreases as moisture rises)</strong>
+            </div>
+            <div class="cal-preview-box__col cal-preview-box__col--right">
+              <span class="cal-preview-box__label">Resulting Live Moisture</span>
+              <strong id="calResultPreview" class="cal-preview-box__pct">-- (No live raw reading)</strong>
+            </div>
+          </div>
+
+          <div class="subform-actions subform-actions--between">
+            <span id="calibrationSaveMsg" class="save-feedback" aria-live="polite"></span>
+            <div class="btn-group">
+              <button type="button" id="resetCalibrationBtn" class="btn btn--outline">
+                <i data-lucide="rotate-ccw" class="icon-sm"></i>
+                <span>Reset Calibration</span>
+              </button>
+              <button type="submit" class="btn btn--primary">
+                <i data-lucide="save" class="icon-sm"></i>
+                <span>Save Calibration</span>
+              </button>
+            </div>
+          </div>
+        </form>
+      </article>
+    </section>
+
+    <!-- SECTION 3: ANALYTICS (HISTORICAL MONITORING CHARTS) -->
+    <section class="section-block" aria-label="Historical Analytics">
+      <div class="section-header">
+        <div>
+          <h2 class="section-title">Session Historical Analytics</h2>
+          <p class="section-subtitle">Rolling in-memory telemetry recorded during the active session</p>
+        </div>
+        <div class="analytics-toolbar">
+          <span id="historyCountBadge" class="sample-counter">0 / 300 samples</span>
+          <button type="button" id="clearHistoryBtn" class="btn btn--outline btn--sm">
+            <i data-lucide="trash-2" class="icon-xs"></i>
+            <span>Clear Session History</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="charts-grid">
+        <!-- CHART 1: SOIL MOISTURE OVER TIME -->
+        <article class="card chart-card">
+          <div class="chart-card__header">
+            <div>
+              <h3 class="chart-card__title">Soil Moisture Over Time</h3>
+              <p class="chart-card__subtitle">Calibrated percentage (%)</p>
+            </div>
+            <span class="chart-unit-pill chart-unit-pill--forest">0 – 100%</span>
+          </div>
+          <div class="chart-canvas-wrap">
+            <canvas id="moistureChart"></canvas>
+            <div id="moistureChartEmpty" class="chart-empty-overlay">
+              Awaiting live soil moisture readings...
+            </div>
+          </div>
+        </article>
+
+        <!-- CHART 2: TEMPERATURE OVER TIME -->
+        <article class="card chart-card">
+          <div class="chart-card__header">
+            <div>
+              <h3 class="chart-card__title">Temperature Over Time</h3>
+              <p class="chart-card__subtitle">Ambient temperature (&deg;C)</p>
+            </div>
+            <span class="chart-unit-pill chart-unit-pill--amber">&deg;C</span>
+          </div>
+          <div class="chart-canvas-wrap">
+            <canvas id="temperatureChart"></canvas>
+            <div id="temperatureChartEmpty" class="chart-empty-overlay">
+              Awaiting valid DHT11 temperature readings...
+            </div>
+          </div>
+        </article>
+
+        <!-- CHART 3: AIR HUMIDITY OVER TIME -->
+        <article class="card chart-card">
+          <div class="chart-card__header">
+            <div>
+              <h3 class="chart-card__title">Air Humidity Over Time</h3>
+              <p class="chart-card__subtitle">Relative air humidity (%)</p>
+            </div>
+            <span class="chart-unit-pill chart-unit-pill--teal">0 – 100%</span>
+          </div>
+          <div class="chart-canvas-wrap">
+            <canvas id="humidityChart"></canvas>
+            <div id="humidityChartEmpty" class="chart-empty-overlay">
+              Awaiting valid DHT11 humidity readings...
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- SECTION 4: SYSTEM INFORMATION & DIAGNOSTICS -->
+    <section class="section-block" aria-label="System Information">
+      <article class="card system-card">
+        <div class="card__header">
+          <div class="card__title-group">
+            <span class="card__icon card__icon--slate">
+              <i data-lucide="activity"></i>
+            </span>
+            <div>
+              <h2 class="card__title">System Information &amp; Diagnostics</h2>
+              <p class="card__caption">Local USB serial health, packet counters, and sensor error telemetry</p>
+            </div>
+          </div>
+          <span class="offline-ready-pill">
+            <i data-lucide="wifi-off" class="icon-xs"></i>
+            <span>100% Local Offline Mode</span>
+          </span>
+        </div>
+
+        <div class="sys-grid">
+          <div class="sys-item">
+            <span class="sys-item__label">Arduino Connection Status</span>
+            <strong id="sysConnStatus" class="sys-item__value">DISCONNECTED</strong>
+            <span id="sysPacketsCount" class="sys-item__sub">0 packets received</span>
+          </div>
+
+          <div class="sys-item">
+            <span class="sys-item__label">Active Serial Port</span>
+            <strong id="sysSerialPort" class="sys-item__value mono">None</strong>
+            <span id="sysBaudRate" class="sys-item__sub">Target: 9600 baud (8N1)</span>
+          </div>
+
+          <div class="sys-item">
+            <span class="sys-item__label">Last Sensor Update</span>
+            <strong id="sysLastUpdate" class="sys-item__value mono">Never</strong>
+            <span id="sysUpdateAge" class="sys-item__sub">Waiting for stream</span>
+          </div>
+
+          <div class="sys-item">
+            <span class="sys-item__label">Sensor &amp; Serial Reading Errors</span>
+            <strong id="sysErrorSummary" class="sys-item__value sys-item__value--ok">No active errors</strong>
+            <span id="sysMalformedCount" class="sys-item__sub">0 malformed serial lines</span>
+          </div>
+        </div>
+
+        <div id="errorLogPanel" class="error-log hidden">
+          <div class="error-log__title">Recent Diagnostic Events</div>
+          <ul id="errorLogList" class="error-log__list"></ul>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <footer class="app-footer">
+    <div class="container app-footer__inner">
+      <span><strong>SOIL SENSE</strong> &mdash; Local USB-Serial IoT Monitoring System (Arduino Uno + DHT11 + Soil Probe)</span>
+      <span class="mono">http://127.0.0.1:5000</span>
+    </div>
+  </footer>
+
+  <!-- Bundled Local Offline Vendor Scripts (Zero Internet Dependency) -->
+  <script src="{{ url_for('static', filename='vendor/lucide.min.js') }}"></script>
+  <script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+</body>
+</html>
